@@ -81,7 +81,7 @@ const backendTimeUnitMap: Record<TimeUnit, BackendTimeUnit> = {
 };
 
 const apiBaseUrl = "https://be-simulation-production.up.railway.app/api/Queue";
-
+// production ready
 
 // const apiBaseUrl = "http://localhost:5066/api/queue";
 
