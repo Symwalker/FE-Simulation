@@ -80,7 +80,10 @@ const backendTimeUnitMap: Record<TimeUnit, BackendTimeUnit> = {
   hour: 1,
 };
 
-const apiBaseUrl = "https://be-simulation-production.up.railway.app/api/Queue";
+// const apiBaseUrl = "https://be-simulation-production.up.railway.app/api/Queue";
+
+
+const apiBaseUrl = "http://localhost:5066/api/queue";
 
 // Pre-recorded ("observed") dataset. Interarrival, arrival, and service are all given,
 // so the observed-data run just computes Start/End/Wait/Turnaround/Response from these.
@@ -195,6 +198,32 @@ export default function Home() {
       Lambda: lambda,
       Mu: mu,
       NumberOfServers: serverCount,
+    };
+  };
+
+  // M/G/1 (uniform) random: λ verbatim (per minute) as the Poisson mean, plus the uniform
+  // service bounds Min (a) and Max (b) in minutes. No μ input, no seed, no unit conversion.
+  const buildMG1UniformRandomPayload = () => {
+    const lambda = parseFloat(inputs.arrival);
+    const minValue = parseFloat(inputs.serviceMin);
+    const maxValue = parseFloat(inputs.serviceMax);
+
+    if (isNaN(lambda) || lambda <= 0) {
+      throw new Error("Please enter a valid positive number for Arrival (λ).");
+    }
+
+    if (isNaN(minValue) || minValue < 0) {
+      throw new Error("Please enter a valid Min service time (>= 0).");
+    }
+
+    if (isNaN(maxValue) || maxValue <= minValue) {
+      throw new Error("Max service time must be greater than Min service time.");
+    }
+
+    return {
+      Lambda: lambda,
+      MinValue: minValue,
+      MaxValue: maxValue,
     };
   };
 
@@ -344,11 +373,14 @@ export default function Home() {
 
       if (model === "MMC") url = `${apiBaseUrl}/mmc/random`;
       if (model === "MM1") url = `${apiBaseUrl}/mm1/random`;
+      if (model === "MG1-uniform") url = `${apiBaseUrl}/mg1-uniform/random`;
 
-      // M/M/1 and M/M/c random use λ/μ verbatim; every other model still uses the normalised payload.
+      // M/M/1, M/M/c and M/G/1-uniform random use their inputs verbatim (λ per minute, no
+      // inversion/conversion); every other model still uses the normalised payload.
       const bodyData =
         model === "MM1" ? buildMM1RandomPayload()
         : model === "MMC" ? buildMMCRandomPayload()
+        : model === "MG1-uniform" ? buildMG1UniformRandomPayload()
         : buildPayload();
 
       const response = await fetch(url, {
@@ -389,7 +421,7 @@ export default function Home() {
   const isSimulation = isSimulationModel(model);
   const simulationLabel = isMMC ? "M/M/c" : isMG1Uniform ? "M/G/1 (uniform)" : "M/M/1";
   // G/G/1 is an analytical modeling-only model — no observed-data run there.
-  const showObserved = model !== "GG1";
+  const showObserved = model !== "GG1" && model !== "MG1-uniform";
 
   return (
     <div className="flex min-h-screen bg-[radial-gradient(circle_at_top_left,_rgba(99,102,241,0.12),_transparent_30%),linear-gradient(180deg,_#f8fafc_0%,_#eef2ff_100%)] text-slate-900">
@@ -454,7 +486,7 @@ export default function Home() {
             )}
 
             <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-slate-50">
-              {isSimulation && model !== "MM1" && (
+              {isSimulation && model !== "MM1" && model !== "MMC" && model !== "MG1-uniform" && (
                 <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6 p-5 bg-slate-50 rounded-[1.75rem] border border-slate-100">
                   <div className="flex flex-col gap-2">
                     <label className="text-xs font-bold text-slate-500 uppercase">Number of Customers</label>

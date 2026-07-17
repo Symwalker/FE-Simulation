@@ -54,27 +54,11 @@ export default function Sidebar({ model, onSelectModel }: SidebarProps) {
               active={model === "MG1-uniform"}
               onClick={() => onSelectModel("MG1-uniform")}
             />
-            <SidebarLink 
-              icon={<Activity size={18} />} 
-              label="M/G/1 Model (normal)" 
+            <SidebarLink
+              icon={<Activity size={18} />}
+              label="M/G/1 Model (normal)"
               active={model === "MG1-normal"}
               onClick={() => onSelectModel("MG1-normal")}
-            />
-
-            <SidebarLink 
-              icon={<Activity size={18} />} 
-              label="G/G/1 Model" 
-              active={model === "GG1"}
-              onClick={() => onSelectModel("GG1")}
-            />
-
-            {/* NEW MODELS 👇 */}
-
-            <SidebarLink
-              icon={<Layers size={18} />}
-              label="M/G/c Model"
-              active={model === "MGC"}
-              onClick={() => onSelectModel("MGC")}
             />
 
           </ul>
