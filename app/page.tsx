@@ -80,7 +80,7 @@ const backendTimeUnitMap: Record<TimeUnit, BackendTimeUnit> = {
   hour: 1,
 };
 
-const apiBaseUrl = "http://localhost:5066/api/queue";
+const apiBaseUrl = "https://be-simulation-production.up.railway.app/api/Queue";
 
 // Pre-recorded ("observed") dataset. Interarrival, arrival, and service are all given,
 // so the observed-data run just computes Start/End/Wait/Turnaround/Response from these.
