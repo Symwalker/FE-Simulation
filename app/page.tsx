@@ -156,17 +156,12 @@ export default function Home() {
       throw new Error("Please enter a valid positive number for Service (μ).");
     }
 
-    const customerCount = parseInt(inputs.mm1Customers, 10);
-    if (isNaN(customerCount) || customerCount < 1) {
-      throw new Error("Number of customers must be an integer greater than or equal to 1.");
-    }
-
+    // No customer count: the backend stops once the Poisson cumulative probability reaches 0.9999.
     const seed = inputs.mm1Seed.trim() === "" ? null : parseInt(inputs.mm1Seed, 10);
 
     const payload: Record<string, number> = {
       Lambda: lambda,
       Mu: mu,
-      NumberOfCustomers: customerCount,
     };
 
     if (seed !== null && !isNaN(seed)) {
@@ -424,7 +419,7 @@ export default function Home() {
             )}
 
             <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-slate-50">
-              {isSimulation && (
+              {isSimulation && model !== "MM1" && (
                 <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6 p-5 bg-slate-50 rounded-[1.75rem] border border-slate-100">
                   <div className="flex flex-col gap-2">
                     <label className="text-xs font-bold text-slate-500 uppercase">Number of Customers</label>
