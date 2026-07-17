@@ -171,6 +171,33 @@ export default function Home() {
     return payload;
   };
 
+  // M/M/c random: same convention as M/M/1 random — λ and μ go to the backend exactly as typed
+  // (per minute), no rate inversion, no unit conversion, no seed. Adds the server count. The
+  // backend stops once the Poisson cumulative probability reaches 0.9999.
+  const buildMMCRandomPayload = () => {
+    const lambda = parseFloat(inputs.arrival);
+    const mu = parseFloat(inputs.service);
+
+    if (isNaN(lambda) || lambda <= 0) {
+      throw new Error("Please enter a valid positive number for Arrival (λ).");
+    }
+
+    if (isNaN(mu) || mu <= 0) {
+      throw new Error("Please enter a valid positive number for Service (μ).");
+    }
+
+    const serverCount = parseInt(inputs.servers, 10);
+    if (isNaN(serverCount) || serverCount < 1) {
+      throw new Error("Servers must be an integer greater than or equal to 1.");
+    }
+
+    return {
+      Lambda: lambda,
+      Mu: mu,
+      NumberOfServers: serverCount,
+    };
+  };
+
   const buildPayload = () => {
     const arrivalTime = normalizeTime(inputs.arrival, inputs.arrivalType);
     const serviceTime = normalizeTime(inputs.service, inputs.serviceType);
@@ -261,24 +288,29 @@ export default function Home() {
     setError("");
 
     try {
-      // M/M/1 has its own observed endpoint: single server, minutes, rows only — it shares no
-      // code with the random run, so the two can never break each other.
-      const isMM1Observed = model === "MM1";
+      // M/M/1 and M/M/c each have their own observed endpoint: rows only, minutes, no Poisson
+      // columns — sharing no code with the random run so the two can never break each other.
+      const serverCount = Math.max(1, parseInt(inputs.servers, 10) || 1);
 
-      const url = isMM1Observed
-        ? `${apiBaseUrl}/mm1/observed`
-        : `${apiBaseUrl}/observed/simulate`;
+      let url: string;
+      let body: Record<string, unknown>;
 
-      const body = isMM1Observed
-        ? { Rows: observedData }
-        : {
-            Rows: observedData,
-            // Reuse the Number of Servers (c) input; default to 1 where it isn't shown.
-            NumberOfServers: Math.max(1, parseInt(inputs.servers, 10) || 1),
-            // Observed data is always recorded in minutes, so ignore the unit toggle here.
-            InterArrivalTimeUnit: 0, // Minutes
-            ServiceTimeUnit: 0,      // Minutes
-          };
+      if (model === "MM1") {
+        url = `${apiBaseUrl}/mm1/observed`;
+        body = { Rows: observedData };
+      } else if (model === "MMC") {
+        url = `${apiBaseUrl}/mmc/observed`;
+        body = { Rows: observedData, NumberOfServers: serverCount };
+      } else {
+        url = `${apiBaseUrl}/observed/simulate`;
+        body = {
+          Rows: observedData,
+          NumberOfServers: serverCount,
+          // Observed data is always recorded in minutes, so ignore the unit toggle here.
+          InterArrivalTimeUnit: 0, // Minutes
+          ServiceTimeUnit: 0,      // Minutes
+        };
+      }
 
       const response = await fetch(url, {
         method: 'POST',
@@ -310,11 +342,14 @@ export default function Home() {
     try {
       let url = `${apiBaseUrl}/${model.toLowerCase()}`;
 
-      if (model === "MMC") url = `${apiBaseUrl}/mmc/simulate`;
+      if (model === "MMC") url = `${apiBaseUrl}/mmc/random`;
       if (model === "MM1") url = `${apiBaseUrl}/mm1/random`;
 
-      // M/M/1 random uses λ/μ verbatim; every other model still uses the normalised payload.
-      const bodyData = model === "MM1" ? buildMM1RandomPayload() : buildPayload();
+      // M/M/1 and M/M/c random use λ/μ verbatim; every other model still uses the normalised payload.
+      const bodyData =
+        model === "MM1" ? buildMM1RandomPayload()
+        : model === "MMC" ? buildMMCRandomPayload()
+        : buildPayload();
 
       const response = await fetch(url, {
         method: 'POST',
