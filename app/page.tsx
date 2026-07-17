@@ -80,7 +80,10 @@ const backendTimeUnitMap: Record<TimeUnit, BackendTimeUnit> = {
   hour: 1,
 };
 
-const apiBaseUrl = "https://be-simulation-production.up.railway.app/api/Queue";
+// const apiBaseUrl = "https://be-simulation-production.up.railway.app/api/Queue";
+
+
+const apiBaseUrl = "http://localhost:5066/api/queue";
 
 // Pre-recorded ("observed") dataset. Interarrival, arrival, and service are all given,
 // so the observed-data run just computes Start/End/Wait/Turnaround/Response from these.
@@ -169,6 +172,59 @@ export default function Home() {
     }
 
     return payload;
+  };
+
+  // M/M/c random: same convention as M/M/1 random — λ and μ go to the backend exactly as typed
+  // (per minute), no rate inversion, no unit conversion, no seed. Adds the server count. The
+  // backend stops once the Poisson cumulative probability reaches 0.9999.
+  const buildMMCRandomPayload = () => {
+    const lambda = parseFloat(inputs.arrival);
+    const mu = parseFloat(inputs.service);
+
+    if (isNaN(lambda) || lambda <= 0) {
+      throw new Error("Please enter a valid positive number for Arrival (λ).");
+    }
+
+    if (isNaN(mu) || mu <= 0) {
+      throw new Error("Please enter a valid positive number for Service (μ).");
+    }
+
+    const serverCount = parseInt(inputs.servers, 10);
+    if (isNaN(serverCount) || serverCount < 1) {
+      throw new Error("Servers must be an integer greater than or equal to 1.");
+    }
+
+    return {
+      Lambda: lambda,
+      Mu: mu,
+      NumberOfServers: serverCount,
+    };
+  };
+
+  // M/G/1 (uniform) random: λ verbatim (per minute) as the Poisson mean, plus the uniform
+  // service bounds Min (a) and Max (b) in minutes. No μ input, no seed, no unit conversion.
+  const buildMG1UniformRandomPayload = () => {
+    const lambda = parseFloat(inputs.arrival);
+    const minValue = parseFloat(inputs.serviceMin);
+    const maxValue = parseFloat(inputs.serviceMax);
+
+    if (isNaN(lambda) || lambda <= 0) {
+      throw new Error("Please enter a valid positive number for Arrival (λ).");
+    }
+
+    if (isNaN(minValue) || minValue < 0) {
+      throw new Error("Please enter a valid Min service time (>= 0).");
+    }
+
+    if (isNaN(maxValue) || maxValue <= minValue) {
+      throw new Error("Max service time must be greater than Min service time.");
+    }
+
+    return {
+      Lambda: lambda,
+      MinValue: minValue,
+      MaxValue: maxValue,
+    };
   };
 
   const buildPayload = () => {
@@ -261,24 +317,29 @@ export default function Home() {
     setError("");
 
     try {
-      // M/M/1 has its own observed endpoint: single server, minutes, rows only — it shares no
-      // code with the random run, so the two can never break each other.
-      const isMM1Observed = model === "MM1";
+      // M/M/1 and M/M/c each have their own observed endpoint: rows only, minutes, no Poisson
+      // columns — sharing no code with the random run so the two can never break each other.
+      const serverCount = Math.max(1, parseInt(inputs.servers, 10) || 1);
 
-      const url = isMM1Observed
-        ? `${apiBaseUrl}/mm1/observed`
-        : `${apiBaseUrl}/observed/simulate`;
+      let url: string;
+      let body: Record<string, unknown>;
 
-      const body = isMM1Observed
-        ? { Rows: observedData }
-        : {
-            Rows: observedData,
-            // Reuse the Number of Servers (c) input; default to 1 where it isn't shown.
-            NumberOfServers: Math.max(1, parseInt(inputs.servers, 10) || 1),
-            // Observed data is always recorded in minutes, so ignore the unit toggle here.
-            InterArrivalTimeUnit: 0, // Minutes
-            ServiceTimeUnit: 0,      // Minutes
-          };
+      if (model === "MM1") {
+        url = `${apiBaseUrl}/mm1/observed`;
+        body = { Rows: observedData };
+      } else if (model === "MMC") {
+        url = `${apiBaseUrl}/mmc/observed`;
+        body = { Rows: observedData, NumberOfServers: serverCount };
+      } else {
+        url = `${apiBaseUrl}/observed/simulate`;
+        body = {
+          Rows: observedData,
+          NumberOfServers: serverCount,
+          // Observed data is always recorded in minutes, so ignore the unit toggle here.
+          InterArrivalTimeUnit: 0, // Minutes
+          ServiceTimeUnit: 0,      // Minutes
+        };
+      }
 
       const response = await fetch(url, {
         method: 'POST',
@@ -310,11 +371,17 @@ export default function Home() {
     try {
       let url = `${apiBaseUrl}/${model.toLowerCase()}`;
 
-      if (model === "MMC") url = `${apiBaseUrl}/mmc/simulate`;
+      if (model === "MMC") url = `${apiBaseUrl}/mmc/random`;
       if (model === "MM1") url = `${apiBaseUrl}/mm1/random`;
+      if (model === "MG1-uniform") url = `${apiBaseUrl}/mg1-uniform/random`;
 
-      // M/M/1 random uses λ/μ verbatim; every other model still uses the normalised payload.
-      const bodyData = model === "MM1" ? buildMM1RandomPayload() : buildPayload();
+      // M/M/1, M/M/c and M/G/1-uniform random use their inputs verbatim (λ per minute, no
+      // inversion/conversion); every other model still uses the normalised payload.
+      const bodyData =
+        model === "MM1" ? buildMM1RandomPayload()
+        : model === "MMC" ? buildMMCRandomPayload()
+        : model === "MG1-uniform" ? buildMG1UniformRandomPayload()
+        : buildPayload();
 
       const response = await fetch(url, {
         method: 'POST',
@@ -354,7 +421,7 @@ export default function Home() {
   const isSimulation = isSimulationModel(model);
   const simulationLabel = isMMC ? "M/M/c" : isMG1Uniform ? "M/G/1 (uniform)" : "M/M/1";
   // G/G/1 is an analytical modeling-only model — no observed-data run there.
-  const showObserved = model !== "GG1";
+  const showObserved = model !== "GG1" && model !== "MG1-uniform";
 
   return (
     <div className="flex min-h-screen bg-[radial-gradient(circle_at_top_left,_rgba(99,102,241,0.12),_transparent_30%),linear-gradient(180deg,_#f8fafc_0%,_#eef2ff_100%)] text-slate-900">
@@ -419,7 +486,7 @@ export default function Home() {
             )}
 
             <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-slate-50">
-              {isSimulation && model !== "MM1" && (
+              {isSimulation && model !== "MM1" && model !== "MMC" && model !== "MG1-uniform" && (
                 <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6 p-5 bg-slate-50 rounded-[1.75rem] border border-slate-100">
                   <div className="flex flex-col gap-2">
                     <label className="text-xs font-bold text-slate-500 uppercase">Number of Customers</label>
